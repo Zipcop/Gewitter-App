@@ -1,0 +1,2175 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>StormTracker – Gewitter-Entfernung messen</title>
+    <meta name="description"
+        content="Miss die Entfernung eines Gewitters: Drücke beim Blitz, die App hört den Donner und berechnet die Distanz.">
+    <meta name="theme-color" content="#0a0e1a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="StormTracker">
+
+    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/192/storm.png">
+    <link rel="apple-touch-icon" href="https://img.icons8.com/fluency/192/storm.png">
+    <link rel="manifest"
+        href='data:application/manifest+json,{"name":"StormTracker","short_name":"Storm","start_url":".","display":"standalone","background_color":"%230a0e1a","theme_color":"%2300d4ff","icons":[{"src":"https://img.icons8.com/fluency/192/storm.png","sizes":"192x192","type":"image/png"},{"src":"https://img.icons8.com/fluency/512/storm.png","sizes":"512x512","type":"image/png"}]}'>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+
+    <style>
+        /* ===== DESIGN SYSTEM ===== */
+        :root {
+            --bg-primary: #0a0e1a;
+            --bg-secondary: #111827;
+            --bg-card: rgba(17, 24, 39, 0.7);
+            --bg-card-solid: #151c2e;
+            --glass: rgba(255, 255, 255, 0.04);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --accent-blue: #00d4ff;
+            --accent-blue-dim: rgba(0, 212, 255, 0.15);
+            --accent-yellow: #ffe066;
+            --accent-yellow-dim: rgba(255, 224, 102, 0.15);
+            --accent-violet: #8b5cf6;
+            --accent-violet-dim: rgba(139, 92, 246, 0.15);
+            --accent-green: #34d399;
+            --accent-red: #ef4444;
+            --accent-orange: #f97316;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #475569;
+            --radius-sm: 8px;
+            --radius-md: 14px;
+            --radius-lg: 20px;
+            --radius-xl: 28px;
+            --shadow-glow-blue: 0 0 30px rgba(0, 212, 255, 0.2);
+            --shadow-glow-yellow: 0 0 30px rgba(255, 224, 102, 0.3);
+            --shadow-glow-red: 0 0 30px rgba(239, 68, 68, 0.3);
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html,
+        body {
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+            background: var(--bg-primary);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: var(--text-primary);
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* ===== BACKGROUND ===== */
+        .bg-effects {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .bg-gradient {
+            position: absolute;
+            inset: 0;
+            background:
+                radial-gradient(ellipse 80% 50% at 50% 0%, rgba(0, 212, 255, 0.08) 0%, transparent 60%),
+                radial-gradient(ellipse 60% 40% at 20% 80%, rgba(139, 92, 246, 0.06) 0%, transparent 50%),
+                radial-gradient(ellipse 60% 40% at 80% 60%, rgba(0, 212, 255, 0.04) 0%, transparent 50%);
+        }
+
+        /* Lightning flash overlay */
+        .lightning-flash {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(ellipse at 50% 30%, rgba(255, 255, 255, 0.95), rgba(200, 220, 255, 0.6), transparent 70%);
+            z-index: 9999;
+            opacity: 0;
+            pointer-events: none;
+            transition: none;
+        }
+
+        .lightning-flash.active {
+            animation: flashBang 0.4s ease-out forwards;
+        }
+
+        @keyframes flashBang {
+            0% { opacity: 0.9; }
+            10% { opacity: 0.3; }
+            20% { opacity: 0.7; }
+            40% { opacity: 0.1; }
+            60% { opacity: 0.4; }
+            100% { opacity: 0; }
+        }
+
+        /* ===== MAIN CONTAINER ===== */
+        .app-container {
+            position: relative;
+            z-index: 1;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            max-width: 480px;
+            margin: 0 auto;
+            padding: 12px 16px;
+            padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+            padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+            overflow-y: auto;
+            overflow-x: hidden;
+            scrollbar-width: none;
+        }
+
+        .app-container::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* ===== HEADER ===== */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            flex-shrink: 0;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .app-icon {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-violet));
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+        }
+
+        .app-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            background: linear-gradient(135deg, var(--text-primary), var(--accent-blue));
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header-right {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .mic-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            padding: 5px 12px;
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .mic-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            transition: all 0.3s;
+        }
+
+        .mic-dot.active {
+            background: var(--accent-green);
+            box-shadow: 0 0 8px var(--accent-green);
+        }
+
+        .mic-dot.error {
+            background: var(--accent-red);
+            box-shadow: 0 0 8px var(--accent-red);
+        }
+
+        .mic-dot.calibrating {
+            background: var(--accent-yellow);
+            box-shadow: 0 0 8px var(--accent-yellow);
+            animation: pulse-dot 1s infinite;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        .btn-icon {
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            color: var(--text-secondary);
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 1.1rem;
+            transition: all 0.2s;
+        }
+
+        .btn-icon:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-primary);
+        }
+
+        /* ===== DISTANCE DISPLAY ===== */
+        .distance-section {
+            flex-shrink: 0;
+            text-align: center;
+            padding: 20px 0 10px;
+        }
+
+        .distance-label {
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+        }
+
+        .distance-value-wrap {
+            position: relative;
+            display: inline-block;
+        }
+
+        .distance-value {
+            font-size: 5rem;
+            font-weight: 900;
+            letter-spacing: -0.04em;
+            line-height: 1;
+            background: linear-gradient(180deg, var(--text-primary) 0%, rgba(241, 245, 249, 0.6) 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            min-width: 80px;
+            display: inline-block;
+        }
+
+        .distance-value.warning {
+            background: linear-gradient(180deg, var(--accent-orange) 0%, var(--accent-red) 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .distance-value.danger {
+            background: linear-gradient(180deg, var(--accent-red) 0%, #dc2626 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: dangerPulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes dangerPulse {
+            0%, 100% { opacity: 1; filter: brightness(1); }
+            50% { opacity: 0.8; filter: brightness(1.3); }
+        }
+
+        .distance-unit {
+            font-size: 1.4rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-left: 4px;
+            vertical-align: baseline;
+        }
+
+        .distance-sub {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-top: 6px;
+            min-height: 1.2em;
+        }
+
+        /* ===== STATUS MESSAGE ===== */
+        .status-bar {
+            flex-shrink: 0;
+            text-align: center;
+            padding: 10px 0;
+        }
+
+        .status-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 18px;
+            border-radius: 30px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .status-chip.idle {
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            color: var(--text-secondary);
+        }
+
+        .status-chip.listening {
+            background: var(--accent-blue-dim);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            color: var(--accent-blue);
+            animation: statusPulse 2s ease-in-out infinite;
+        }
+
+        .status-chip.detected {
+            background: var(--accent-yellow-dim);
+            border: 1px solid rgba(255, 224, 102, 0.3);
+            color: var(--accent-yellow);
+        }
+
+        .status-chip.thunder {
+            background: var(--accent-violet-dim);
+            border: 1px solid rgba(139, 92, 246, 0.3);
+            color: var(--accent-violet);
+        }
+
+        .status-chip.warning-status {
+            background: rgba(239, 68, 68, 0.15);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: var(--accent-red);
+        }
+
+        @keyframes statusPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(0, 212, 255, 0.1); }
+            50% { box-shadow: 0 0 20px 5px rgba(0, 212, 255, 0.15); }
+        }
+
+        .status-icon {
+            font-size: 1rem;
+        }
+
+        /* ===== AUDIO VISUALIZER ===== */
+        .visualizer-section {
+            flex-shrink: 0;
+            padding: 8px 0;
+        }
+
+        .visualizer-container {
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-md);
+            padding: 14px;
+            height: 80px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .visualizer-label {
+            position: absolute;
+            top: 8px;
+            left: 12px;
+            font-size: 0.6rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
+            z-index: 2;
+        }
+
+        .visualizer-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .visualizer-inactive {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+
+        /* ===== LIGHTNING BUTTON ===== */
+        .button-section {
+            flex-shrink: 0;
+            padding: 12px 0;
+            display: flex;
+            justify-content: center;
+        }
+
+        .lightning-btn {
+            position: relative;
+            width: 140px;
+            height: 140px;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+            background: linear-gradient(145deg, #1e293b, #0f172a);
+            box-shadow:
+                0 0 0 3px rgba(0, 212, 255, 0.1),
+                0 8px 32px rgba(0, 0, 0, 0.5),
+                inset 0 1px 0 rgba(255, 255, 255, 0.05);
+            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 4px;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .lightning-btn::before {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg, var(--accent-blue), var(--accent-violet), var(--accent-blue));
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: -1;
+            animation: rotateGlow 3s linear infinite;
+        }
+
+        @keyframes rotateGlow {
+            to { transform: rotate(360deg); }
+        }
+
+        .lightning-btn:hover::before,
+        .lightning-btn:active::before {
+            opacity: 0.6;
+        }
+
+        .lightning-btn:active {
+            transform: scale(0.95);
+        }
+
+        .lightning-btn.waiting {
+            box-shadow:
+                0 0 0 3px rgba(0, 212, 255, 0.3),
+                0 0 40px rgba(0, 212, 255, 0.15),
+                0 8px 32px rgba(0, 0, 0, 0.5);
+        }
+
+        .lightning-btn.waiting::before {
+            opacity: 0.8;
+        }
+
+        .lightning-btn.disabled {
+            opacity: 0.4;
+            pointer-events: none;
+        }
+
+        .btn-bolt {
+            font-size: 3rem;
+            line-height: 1;
+            filter: drop-shadow(0 0 10px rgba(255, 224, 102, 0.4));
+            transition: all 0.2s;
+        }
+
+        .btn-label {
+            font-size: 0.65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            color: var(--text-secondary);
+            transition: color 0.3s;
+        }
+
+        .lightning-btn.waiting .btn-label {
+            color: var(--accent-blue);
+        }
+
+        /* Timer display inside button when waiting */
+        .btn-timer {
+            font-size: 1.1rem;
+            font-weight: 800;
+            color: var(--accent-blue);
+            font-variant-numeric: tabular-nums;
+            display: none;
+        }
+
+        .lightning-btn.waiting .btn-timer {
+            display: block;
+        }
+
+        .lightning-btn.waiting .btn-bolt {
+            font-size: 1.6rem;
+        }
+
+        /* ===== INFO CARDS ===== */
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 8px;
+            padding: 4px 0;
+            flex-shrink: 0;
+        }
+
+        .info-card {
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-md);
+            padding: 12px 10px;
+            text-align: center;
+            transition: all 0.3s;
+        }
+
+        .info-card.highlight-danger {
+            border-color: rgba(239, 68, 68, 0.4);
+            background: rgba(239, 68, 68, 0.08);
+        }
+
+        .info-card-icon {
+            font-size: 1.2rem;
+            margin-bottom: 4px;
+        }
+
+        .info-card-value {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            line-height: 1.2;
+        }
+
+        .info-card-label {
+            font-size: 0.6rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        /* ===== BOTTOM BAR (History + Settings) ===== */
+        .bottom-bar {
+            flex-shrink: 0;
+            display: flex;
+            gap: 8px;
+            padding: 8px 0;
+            margin-top: auto;
+        }
+
+        .bottom-btn {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 14px;
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-md);
+            color: var(--text-secondary);
+            font-family: inherit;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .bottom-btn:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-primary);
+        }
+
+        .bottom-btn .badge {
+            background: var(--accent-blue);
+            color: var(--bg-primary);
+            font-size: 0.6rem;
+            font-weight: 800;
+            padding: 2px 6px;
+            border-radius: 10px;
+            min-width: 18px;
+            text-align: center;
+        }
+
+        /* ===== MODALS ===== */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            z-index: 1000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+
+        .modal-backdrop.open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-sheet {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            max-height: 85vh;
+            background: var(--bg-card-solid);
+            border-top-left-radius: var(--radius-xl);
+            border-top-right-radius: var(--radius-xl);
+            z-index: 1001;
+            transform: translateY(100%);
+            transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .modal-sheet.open {
+            transform: translateY(0);
+        }
+
+        .modal-handle {
+            width: 36px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 2px;
+            margin: 10px auto;
+            flex-shrink: 0;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 20px 16px;
+            flex-shrink: 0;
+        }
+
+        .modal-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.5rem;
+            cursor: pointer;
+            padding: 4px;
+            line-height: 1;
+        }
+
+        .modal-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0 20px 20px;
+            scrollbar-width: none;
+        }
+
+        .modal-body::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* ===== HISTORY LIST ===== */
+        .history-empty {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--text-muted);
+        }
+
+        .history-empty-icon {
+            font-size: 2.5rem;
+            margin-bottom: 12px;
+            opacity: 0.5;
+        }
+
+        .history-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 14px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-md);
+            margin-bottom: 8px;
+            transition: all 0.2s;
+        }
+
+        .history-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .history-item.approaching {
+            border-left: 3px solid var(--accent-red);
+        }
+
+        .history-item.receding {
+            border-left: 3px solid var(--accent-green);
+        }
+
+        .history-item.neutral {
+            border-left: 3px solid var(--text-muted);
+        }
+
+        .history-left {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .history-time {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+        }
+
+        .history-detail {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+        }
+
+        .history-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .history-distance {
+            font-size: 1.3rem;
+            font-weight: 800;
+            color: var(--text-primary);
+        }
+
+        .history-distance-unit {
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .history-trend {
+            font-size: 1.2rem;
+        }
+
+        .history-delete-btn {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            font-size: 0.9rem;
+            padding: 4px;
+            opacity: 0.5;
+            transition: all 0.2s;
+        }
+
+        .history-delete-btn:hover {
+            opacity: 1;
+            color: var(--accent-red);
+        }
+
+        .history-clear-btn {
+            width: 100%;
+            padding: 14px;
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.2);
+            border-radius: var(--radius-md);
+            color: var(--accent-red);
+            font-family: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 12px;
+            transition: all 0.2s;
+        }
+
+        .history-clear-btn:hover {
+            background: rgba(239, 68, 68, 0.2);
+        }
+
+        /* ===== SETTINGS ===== */
+        .setting-group {
+            margin-bottom: 20px;
+        }
+
+        .setting-group-title {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+        }
+
+        .setting-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 14px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-md);
+            margin-bottom: 6px;
+        }
+
+        .setting-label-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .setting-label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .setting-desc {
+            font-size: 0.68rem;
+            color: var(--text-muted);
+        }
+
+        .setting-control {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .setting-value {
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: var(--accent-blue);
+            min-width: 36px;
+            text-align: right;
+        }
+
+        /* Custom range input */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--accent-blue);
+            cursor: pointer;
+            box-shadow: 0 0 8px rgba(0, 212, 255, 0.4);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--accent-blue);
+            cursor: pointer;
+            border: none;
+            box-shadow: 0 0 8px rgba(0, 212, 255, 0.4);
+        }
+
+        /* Number input */
+        input[type="number"] {
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-sm);
+            color: var(--accent-blue);
+            font-family: inherit;
+            font-size: 0.9rem;
+            font-weight: 700;
+            padding: 6px 10px;
+            width: 60px;
+            text-align: center;
+            outline: none;
+        }
+
+        input[type="number"]:focus {
+            border-color: var(--accent-blue);
+        }
+
+        /* Toggle switch */
+        .toggle-switch {
+            position: relative;
+            width: 44px;
+            height: 24px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .toggle-switch.active {
+            background: var(--accent-blue);
+        }
+
+        .toggle-switch::after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #fff;
+            transition: transform 0.3s;
+        }
+
+        .toggle-switch.active::after {
+            transform: translateX(20px);
+        }
+
+        /* ===== SAFETY BANNER ===== */
+        .safety-banner {
+            display: none;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 14px;
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.25);
+            border-radius: var(--radius-md);
+            margin: 6px 0;
+            animation: bannerPulse 2s ease-in-out infinite;
+            flex-shrink: 0;
+        }
+
+        .safety-banner.visible {
+            display: flex;
+        }
+
+        @keyframes bannerPulse {
+            0%, 100% { border-color: rgba(239, 68, 68, 0.25); }
+            50% { border-color: rgba(239, 68, 68, 0.5); }
+        }
+
+        .safety-icon {
+            font-size: 1.3rem;
+            flex-shrink: 0;
+        }
+
+        .safety-text {
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--accent-red);
+            line-height: 1.4;
+        }
+
+        /* ===== TOAST ===== */
+        .toast {
+            position: fixed;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            background: var(--bg-card-solid);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-md);
+            padding: 12px 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            z-index: 2000;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+            white-space: nowrap;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        /* ===== MODE TOGGLE ===== */
+        .mode-toggle {
+            display: flex;
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-md);
+            padding: 3px;
+            flex-shrink: 0;
+            margin-bottom: 4px;
+        }
+
+        .mode-option {
+            flex: 1;
+            padding: 9px;
+            text-align: center;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            border-radius: 11px;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: transparent;
+            border: none;
+            font-family: inherit;
+        }
+
+        .mode-option.active {
+            background: rgba(0, 212, 255, 0.12);
+            color: var(--accent-blue);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Background effects -->
+    <div class="bg-effects">
+        <div class="bg-gradient"></div>
+    </div>
+
+    <!-- Lightning flash -->
+    <div class="lightning-flash" id="lightningFlash"></div>
+
+    <!-- Toast notification -->
+    <div class="toast" id="toast"></div>
+
+    <!-- Main App -->
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header" id="appHeader">
+            <div class="header-left">
+                <div class="app-icon">⛈️</div>
+                <h1 class="app-title">StormTracker</h1>
+            </div>
+            <div class="header-right">
+                <div class="mic-status" id="micStatus" onclick="toggleMicrophone()">
+                    <div class="mic-dot" id="micDot"></div>
+                    <span id="micText">Mikrofon aus</span>
+                </div>
+                <button class="btn-icon" id="btnSettings" onclick="openSettings()" aria-label="Einstellungen">
+                    ⚙️
+                </button>
+            </div>
+        </header>
+
+        <!-- Mode Toggle -->
+        <div class="mode-toggle" id="modeToggle">
+            <button class="mode-option active" id="modeAuto" onclick="setMode('auto')">🎤 Automatisch</button>
+            <button class="mode-option" id="modeManual" onclick="setMode('manual')">👆 Manuell</button>
+        </div>
+
+        <!-- Distance Display -->
+        <section class="distance-section" id="distanceSection">
+            <div class="distance-label">Entfernung zum Gewitter</div>
+            <div class="distance-value-wrap">
+                <span class="distance-value" id="distanceValue">–</span>
+                <span class="distance-unit" id="distanceUnit">km</span>
+            </div>
+            <div class="distance-sub" id="distanceSub">Drücke ⚡ wenn du einen Blitz siehst</div>
+        </section>
+
+        <!-- Status -->
+        <div class="status-bar" id="statusBar">
+            <div class="status-chip idle" id="statusChip">
+                <span class="status-icon">💤</span>
+                <span id="statusText">Bereit</span>
+            </div>
+        </div>
+
+        <!-- Audio Visualizer -->
+        <div class="visualizer-section" id="visualizerSection">
+            <div class="visualizer-container" id="vizContainer">
+                <span class="visualizer-label">AUDIO-PEGEL</span>
+                <canvas class="visualizer-canvas" id="vizCanvas"></canvas>
+            </div>
+        </div>
+
+        <!-- Lightning Button -->
+        <section class="button-section" id="buttonSection">
+            <button class="lightning-btn" id="lightningBtn" onclick="handleLightningPress()">
+                <span class="btn-bolt">⚡</span>
+                <span class="btn-timer" id="btnTimer">0.00s</span>
+                <span class="btn-label" id="btnLabelText">Blitz!</span>
+            </button>
+        </section>
+
+        <!-- Safety Banner -->
+        <div class="safety-banner" id="safetyBanner">
+            <span class="safety-icon">⚠️</span>
+            <span class="safety-text" id="safetyText">Gewitter ist sehr nah! Suche sofort Schutz in einem Gebäude oder Auto!</span>
+        </div>
+
+        <!-- Info Cards -->
+        <div class="info-grid" id="infoGrid">
+            <div class="info-card" id="cardMeasurements">
+                <div class="info-card-icon">📊</div>
+                <div class="info-card-value" id="measureCount">0</div>
+                <div class="info-card-label">Messungen</div>
+            </div>
+            <div class="info-card" id="cardTrend">
+                <div class="info-card-icon" id="trendIcon">📍</div>
+                <div class="info-card-value" id="trendValue">–</div>
+                <div class="info-card-label">Trend</div>
+            </div>
+            <div class="info-card" id="cardDelay">
+                <div class="info-card-icon">⏱️</div>
+                <div class="info-card-value" id="delayValue">–</div>
+                <div class="info-card-label">Verzögerung</div>
+            </div>
+        </div>
+
+        <!-- Bottom Bar -->
+        <div class="bottom-bar">
+            <button class="bottom-btn" id="btnHistory" onclick="openHistory()">
+                📋 Verlauf
+                <span class="badge" id="historyBadge" style="display:none;">0</span>
+            </button>
+            <button class="bottom-btn" id="btnManualThunder" onclick="handleManualThunder()" style="display:none;">
+                🔊 Donner!
+            </button>
+        </div>
+    </div>
+
+    <!-- History Modal -->
+    <div class="modal-backdrop" id="historyBackdrop" onclick="closeHistory()"></div>
+    <div class="modal-sheet" id="historyModal">
+        <div class="modal-handle"></div>
+        <div class="modal-header">
+            <h2 class="modal-title">📋 Messverlauf</h2>
+            <button class="modal-close" onclick="closeHistory()">×</button>
+        </div>
+        <div class="modal-body" id="historyList"></div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div class="modal-backdrop" id="settingsBackdrop" onclick="closeSettings()"></div>
+    <div class="modal-sheet" id="settingsModal">
+        <div class="modal-handle"></div>
+        <div class="modal-header">
+            <h2 class="modal-title">⚙️ Einstellungen</h2>
+            <button class="modal-close" onclick="closeSettings()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="setting-group">
+                <div class="setting-group-title">Donner-Erkennung</div>
+                <div class="setting-row">
+                    <div class="setting-label-wrap">
+                        <span class="setting-label">Empfindlichkeit</span>
+                        <span class="setting-desc">Höher = reagiert auf leisere Geräusche</span>
+                    </div>
+                    <div class="setting-control">
+                        <input type="range" id="sensitivitySlider" min="1" max="10" value="5"
+                            oninput="updateSensitivity(this.value)">
+                        <span class="setting-value" id="sensitivityValue">5</span>
+                    </div>
+                </div>
+                <div class="setting-row">
+                    <div class="setting-label-wrap">
+                        <span class="setting-label">Max. Wartezeit</span>
+                        <span class="setting-desc">Timeout nach Blitz-Erkennung</span>
+                    </div>
+                    <div class="setting-control">
+                        <input type="number" id="timeoutInput" min="10" max="120" value="60"
+                            onchange="updateTimeout(this.value)">
+                        <span class="setting-value">s</span>
+                    </div>
+                </div>
+            </div>
+            <div class="setting-group">
+                <div class="setting-group-title">Berechnung</div>
+                <div class="setting-row">
+                    <div class="setting-label-wrap">
+                        <span class="setting-label">Temperatur</span>
+                        <span class="setting-desc">Für genauere Schallgeschwindigkeit</span>
+                    </div>
+                    <div class="setting-control">
+                        <input type="number" id="tempInput" min="-30" max="50" value="20"
+                            onchange="updateTemperature(this.value)">
+                        <span class="setting-value">°C</span>
+                    </div>
+                </div>
+                <div class="setting-row">
+                    <div class="setting-label-wrap">
+                        <span class="setting-label">Schallgeschwindigkeit</span>
+                        <span class="setting-desc">Wird automatisch berechnet</span>
+                    </div>
+                    <div class="setting-control">
+                        <span class="setting-value" id="speedOfSoundValue">343 m/s</span>
+                    </div>
+                </div>
+            </div>
+            <div class="setting-group">
+                <div class="setting-group-title">Info</div>
+                <div class="setting-row" style="flex-direction:column; align-items:flex-start; gap:8px;">
+                    <span class="setting-label">So funktioniert's</span>
+                    <span class="setting-desc" style="line-height:1.6;">
+                        1. Drücke ⚡ sobald du einen Blitz siehst<br>
+                        2. Die App hört über das Mikrofon auf den Donner<br>
+                        3. Aus der Zeitdifferenz wird die Entfernung berechnet<br><br>
+                        <strong>Physik:</strong> Licht reist fast sofort (300.000 km/s).
+                        Schall braucht ca. 3 Sekunden pro Kilometer (343 m/s bei 20°C).
+                        Die Zeitdifferenz × Schallgeschwindigkeit = Entfernung.
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ================================================================
+         *  StormTracker – Gewitter-Entfernungs-PWA
+         *  Misst die Entfernung eines Gewitters über die Zeitdifferenz
+         *  zwischen Blitz (Button-Druck) und Donner (Mikrofon-Erkennung).
+         * ================================================================ */
+
+        // ===== KONSTANTEN =====
+        const STORAGE_KEY = 'stormtracker_history';
+        const SETTINGS_KEY = 'stormtracker_settings';
+        const MAX_HISTORY = 30;
+
+        // ===== STATE =====
+        const state = {
+            mode: 'auto',               // 'auto' | 'manual'
+            phase: 'idle',               // 'idle' | 'calibrating' | 'waiting' | 'detected' | 'timeout'
+            lightningTime: null,         // Timestamp des Blitz-Buttondrucks
+            thunderTime: null,           // Timestamp der Donner-Erkennung
+            lastDistance: null,          // Letzte gemessene Entfernung in km
+            waitTimer: null,             // Timeout-Timer
+            displayTimer: null,          // Display-Update-Interval
+            settings: {
+                sensitivity: 5,          // 1-10
+                timeout: 60,             // Sekunden
+                temperature: 20,         // °C
+            }
+        };
+
+        // ===== AUDIO STATE =====
+        const audio = {
+            ctx: null,                   // AudioContext
+            stream: null,               // MediaStream
+            source: null,               // MediaStreamSourceNode
+            analyser: null,             // AnalyserNode
+            isActive: false,
+            isCalibrated: false,
+            ambientLevel: 0,             // Kalibrierte Umgebungslautstärke
+            calibrationSamples: [],
+            vizAnimFrame: null,
+            dataArray: null,
+            freqArray: null,
+
+            // Donner-Erkennung
+            thunderDetecting: false,
+            thunderStartTime: null,
+            THUNDER_MIN_DURATION: 200,   // ms – minimale Dauer eines Donner-Events
+        };
+
+        // ===== DOM REFERENZEN =====
+        const dom = {
+            lightningFlash: document.getElementById('lightningFlash'),
+            toast: document.getElementById('toast'),
+            micDot: document.getElementById('micDot'),
+            micText: document.getElementById('micText'),
+            distanceValue: document.getElementById('distanceValue'),
+            distanceUnit: document.getElementById('distanceUnit'),
+            distanceSub: document.getElementById('distanceSub'),
+            statusChip: document.getElementById('statusChip'),
+            statusText: document.getElementById('statusText'),
+            vizCanvas: document.getElementById('vizCanvas'),
+            vizContainer: document.getElementById('vizContainer'),
+            lightningBtn: document.getElementById('lightningBtn'),
+            btnTimer: document.getElementById('btnTimer'),
+            btnLabelText: document.getElementById('btnLabelText'),
+            safetyBanner: document.getElementById('safetyBanner'),
+            measureCount: document.getElementById('measureCount'),
+            trendIcon: document.getElementById('trendIcon'),
+            trendValue: document.getElementById('trendValue'),
+            delayValue: document.getElementById('delayValue'),
+            historyBadge: document.getElementById('historyBadge'),
+            historyBackdrop: document.getElementById('historyBackdrop'),
+            historyModal: document.getElementById('historyModal'),
+            historyList: document.getElementById('historyList'),
+            settingsBackdrop: document.getElementById('settingsBackdrop'),
+            settingsModal: document.getElementById('settingsModal'),
+            sensitivitySlider: document.getElementById('sensitivitySlider'),
+            sensitivityValue: document.getElementById('sensitivityValue'),
+            timeoutInput: document.getElementById('timeoutInput'),
+            tempInput: document.getElementById('tempInput'),
+            speedOfSoundValue: document.getElementById('speedOfSoundValue'),
+            modeAuto: document.getElementById('modeAuto'),
+            modeManual: document.getElementById('modeManual'),
+            btnManualThunder: document.getElementById('btnManualThunder'),
+            cardTrend: document.getElementById('cardTrend'),
+        };
+
+        const vizCtx = dom.vizCanvas.getContext('2d');
+
+        // ===== INITIALISIERUNG =====
+        function init() {
+            loadSettings();
+            loadHistory();
+            updateInfoCards();
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+            drawIdleVisualizer();
+            registerServiceWorker();
+        }
+
+        // ===== SCHALLGESCHWINDIGKEIT =====
+        /** Berechnet die Schallgeschwindigkeit basierend auf der Temperatur */
+        function getSpeedOfSound() {
+            // v = 331.3 + 0.606 * T (in m/s)
+            return 331.3 + 0.606 * state.settings.temperature;
+        }
+
+        function updateSpeedOfSoundDisplay() {
+            dom.speedOfSoundValue.textContent = Math.round(getSpeedOfSound()) + ' m/s';
+        }
+
+        // ===== MODUS =====
+        function setMode(mode) {
+            state.mode = mode;
+            dom.modeAuto.classList.toggle('active', mode === 'auto');
+            dom.modeManual.classList.toggle('active', mode === 'manual');
+            dom.btnManualThunder.style.display = mode === 'manual' ? '' : 'none';
+
+            // Reset bei Moduswechsel
+            if (state.phase === 'waiting') {
+                resetMeasurement();
+            }
+        }
+
+        // ===== MIKROFON =====
+        async function toggleMicrophone() {
+            if (audio.isActive) {
+                stopMicrophone();
+            } else {
+                await startMicrophone();
+            }
+        }
+
+        async function startMicrophone() {
+            try {
+                // AudioContext erstellen
+                audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+                // Mikrofon-Zugriff anfordern
+                audio.stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: false,
+                        noiseSuppression: false,
+                        autoGainControl: false,
+                    }
+                });
+
+                // Audio-Nodes verbinden
+                audio.source = audio.ctx.createMediaStreamSource(audio.stream);
+                audio.analyser = audio.ctx.createAnalyser();
+                audio.analyser.fftSize = 2048;
+                audio.analyser.smoothingTimeConstant = 0.6;
+                audio.source.connect(audio.analyser);
+
+                // Daten-Arrays erstellen
+                const bufferLength = audio.analyser.frequencyBinCount;
+                audio.dataArray = new Uint8Array(bufferLength);
+                audio.freqArray = new Uint8Array(bufferLength);
+
+                audio.isActive = true;
+                updateMicStatus('active', 'Mikrofon an');
+
+                // Kalibrierung starten
+                calibrateMicrophone();
+
+                showToast('🎤 Mikrofon aktiviert');
+            } catch (err) {
+                console.error('Mikrofon-Fehler:', err);
+                updateMicStatus('error', 'Kein Zugriff');
+                showToast('❌ Mikrofon-Zugriff verweigert');
+            }
+        }
+
+        function stopMicrophone() {
+            if (audio.stream) {
+                audio.stream.getTracks().forEach(track => track.stop());
+                audio.stream = null;
+            }
+            if (audio.source) {
+                audio.source.disconnect();
+                audio.source = null;
+            }
+            if (audio.ctx) {
+                audio.ctx.close();
+                audio.ctx = null;
+            }
+            audio.analyser = null;
+            audio.isActive = false;
+            audio.isCalibrated = false;
+            audio.ambientLevel = 0;
+            audio.calibrationSamples = [];
+
+            if (audio.vizAnimFrame) {
+                cancelAnimationFrame(audio.vizAnimFrame);
+                audio.vizAnimFrame = null;
+            }
+
+            updateMicStatus('', 'Mikrofon aus');
+            drawIdleVisualizer();
+
+            if (state.phase === 'waiting') {
+                resetMeasurement();
+            }
+        }
+
+        function updateMicStatus(dotClass, text) {
+            dom.micDot.className = 'mic-dot' + (dotClass ? ' ' + dotClass : '');
+            dom.micText.textContent = text;
+        }
+
+        // ===== KALIBRIERUNG =====
+        function calibrateMicrophone() {
+            audio.isCalibrated = false;
+            audio.calibrationSamples = [];
+            updateMicStatus('calibrating', 'Kalibriere...');
+            setStatus('idle', '🔄', 'Kalibriere Mikrofon...');
+
+            const calibrationDuration = 2000; // 2 Sekunden
+            const sampleInterval = 50;
+            let elapsed = 0;
+
+            const calibId = setInterval(() => {
+                if (!audio.isActive || !audio.analyser) {
+                    clearInterval(calibId);
+                    return;
+                }
+
+                const level = getLowFreqLevel();
+                audio.calibrationSamples.push(level);
+                elapsed += sampleInterval;
+
+                if (elapsed >= calibrationDuration) {
+                    clearInterval(calibId);
+                    finishCalibration();
+                }
+            }, sampleInterval);
+
+            // Visualisierung starten
+            startVisualizer();
+        }
+
+        function finishCalibration() {
+            if (audio.calibrationSamples.length === 0) {
+                audio.ambientLevel = 30;
+            } else {
+                // Durchschnitt + kleine Marge
+                const sum = audio.calibrationSamples.reduce((a, b) => a + b, 0);
+                audio.ambientLevel = sum / audio.calibrationSamples.length;
+            }
+
+            audio.isCalibrated = true;
+            updateMicStatus('active', 'Mikrofon an');
+            setStatus('idle', '💤', 'Bereit');
+            showToast('✅ Kalibrierung abgeschlossen');
+        }
+
+        // ===== AUDIO-ANALYSE =====
+        /**
+         * Berechnet den durchschnittlichen Lautstärke-Pegel im Niederfrequenz-Bereich (20-300 Hz).
+         * Donner hat seinen Hauptenergie-Anteil in diesem Frequenzbereich.
+         */
+        function getLowFreqLevel() {
+            if (!audio.analyser) return 0;
+
+            audio.analyser.getByteFrequencyData(audio.freqArray);
+
+            // Frequenz-Auflösung: sampleRate / fftSize
+            // Bei 44100 Hz und fftSize 2048: ~21.5 Hz pro Bin
+            // Bins 1-14 ≈ 21-300 Hz
+            const sampleRate = audio.ctx.sampleRate;
+            const binWidth = sampleRate / audio.analyser.fftSize;
+            const lowBin = Math.max(1, Math.floor(20 / binWidth));
+            const highBin = Math.min(audio.freqArray.length - 1, Math.ceil(300 / binWidth));
+
+            let sum = 0;
+            let count = 0;
+            for (let i = lowBin; i <= highBin; i++) {
+                sum += audio.freqArray[i];
+                count++;
+            }
+
+            return count > 0 ? sum / count : 0;
+        }
+
+        /**
+         * Berechnet den gesamten Lautstärke-Pegel (RMS) aller Frequenzen.
+         */
+        function getOverallLevel() {
+            if (!audio.analyser) return 0;
+
+            audio.analyser.getByteTimeDomainData(audio.dataArray);
+
+            let sum = 0;
+            for (let i = 0; i < audio.dataArray.length; i++) {
+                const val = (audio.dataArray[i] - 128) / 128;
+                sum += val * val;
+            }
+
+            return Math.sqrt(sum / audio.dataArray.length) * 255;
+        }
+
+        /**
+         * Prüft ob der aktuelle Audio-Pegel als Donner erkannt wird.
+         * Berücksichtigt:
+         * - Niederfrequenz-Dominanz
+         * - Lautstärke-Schwellenwert (abhängig von Empfindlichkeit)
+         * - Mindestdauer (gegen Fehlauslösungen)
+         */
+        function checkForThunder() {
+            if (!audio.isCalibrated || state.phase !== 'waiting') return;
+
+            const lowLevel = getLowFreqLevel();
+
+            // Schwellenwert basierend auf Kalibrierung und Empfindlichkeit
+            // Empfindlichkeit 1 = sehr unempfindlich, 10 = sehr empfindlich
+            const sensitivityFactor = 1.0 + (10 - state.settings.sensitivity) * 0.3;
+            const threshold = audio.ambientLevel + (35 * sensitivityFactor);
+
+            if (lowLevel > threshold) {
+                // Möglicher Donner erkannt
+                if (!audio.thunderDetecting) {
+                    audio.thunderDetecting = true;
+                    audio.thunderStartTime = performance.now();
+                }
+
+                // Prüfe ob Mindestdauer erreicht
+                const duration = performance.now() - audio.thunderStartTime;
+                if (duration >= audio.THUNDER_MIN_DURATION) {
+                    // Donner bestätigt!
+                    onThunderDetected();
+                }
+            } else {
+                // Reset wenn Pegel wieder unter Schwellenwert
+                audio.thunderDetecting = false;
+                audio.thunderStartTime = null;
+            }
+        }
+
+        // ===== VISUALISIERUNG =====
+        function resizeCanvas() {
+            const rect = dom.vizContainer.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+            const dpr = window.devicePixelRatio || 1;
+            dom.vizCanvas.width = rect.width * dpr;
+            dom.vizCanvas.height = rect.height * dpr;
+            // Reset transform before re-scaling to avoid cumulative scaling
+            vizCtx.setTransform(1, 0, 0, 1, 0, 0);
+            vizCtx.scale(dpr, dpr);
+            dom.vizCanvas.style.width = rect.width + 'px';
+            dom.vizCanvas.style.height = rect.height + 'px';
+        }
+
+        function drawIdleVisualizer() {
+            const dpr = window.devicePixelRatio || 1;
+            const w = dom.vizCanvas.width / dpr;
+            const h = dom.vizCanvas.height / dpr;
+            // Clear using full backing store to prevent ghost artifacts
+            vizCtx.clearRect(0, 0, dom.vizCanvas.width, dom.vizCanvas.height);
+
+            // Idle-Linie
+            vizCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+            vizCtx.lineWidth = 1;
+            vizCtx.beginPath();
+            vizCtx.moveTo(0, h / 2);
+            vizCtx.lineTo(w, h / 2);
+            vizCtx.stroke();
+
+            // Idle-Text
+            vizCtx.fillStyle = 'rgba(255,255,255,0.12)';
+            vizCtx.font = '500 11px Inter';
+            vizCtx.textAlign = 'center';
+            vizCtx.fillText('Mikrofon aktivieren für Visualisierung', w / 2, h / 2 + 4);
+        }
+
+        function startVisualizer() {
+            if (audio.vizAnimFrame) cancelAnimationFrame(audio.vizAnimFrame);
+            drawVisualizerFrame();
+        }
+
+        function drawVisualizerFrame() {
+            if (!audio.isActive || !audio.analyser) {
+                drawIdleVisualizer();
+                return;
+            }
+
+            const dpr = window.devicePixelRatio || 1;
+            const w = dom.vizCanvas.width / dpr;
+            const h = dom.vizCanvas.height / dpr;
+
+            vizCtx.clearRect(0, 0, dom.vizCanvas.width, dom.vizCanvas.height);
+
+            // Frequenz-Daten holen
+            audio.analyser.getByteFrequencyData(audio.freqArray);
+
+            // Balken zeichnen
+            const barCount = 48;
+            const gap = 2;
+            const barWidth = (w - (barCount - 1) * gap) / barCount;
+            const maxHeight = h - 20;
+
+            for (let i = 0; i < barCount; i++) {
+                // Sampling: fokussiert auf niedrige Frequenzen
+                const idx = Math.floor(i * i * 0.15);
+                const clamped = Math.min(idx, audio.freqArray.length - 1);
+                const val = audio.freqArray[clamped] / 255;
+
+                const barH = Math.max(2, val * maxHeight);
+                const x = i * (barWidth + gap);
+                const y = h - barH - 2;
+
+                // Farbe basierend auf Intensität
+                let color;
+                if (state.phase === 'waiting' && val > 0.6) {
+                    // Hoher Pegel während Wartezeit → Donner-Farbe
+                    color = `rgba(139, 92, 246, ${0.4 + val * 0.6})`;
+                } else if (val > 0.7) {
+                    color = `rgba(255, 224, 102, ${0.4 + val * 0.6})`;
+                } else {
+                    color = `rgba(0, 212, 255, ${0.15 + val * 0.5})`;
+                }
+
+                vizCtx.fillStyle = color;
+                vizCtx.beginPath();
+                vizCtx.roundRect(x, y, barWidth, barH, 2);
+                vizCtx.fill();
+            }
+
+            // Schwellenwert-Linie (nur wenn kalibriert und wartend)
+            if (audio.isCalibrated && state.phase === 'waiting') {
+                const sensitivityFactor = 1.0 + (10 - state.settings.sensitivity) * 0.3;
+                const threshold = audio.ambientLevel + (35 * sensitivityFactor);
+                const threshY = h - (threshold / 255) * maxHeight - 2;
+
+                vizCtx.strokeStyle = 'rgba(239, 68, 68, 0.4)';
+                vizCtx.lineWidth = 1;
+                vizCtx.setLineDash([4, 4]);
+                vizCtx.beginPath();
+                vizCtx.moveTo(0, threshY);
+                vizCtx.lineTo(w, threshY);
+                vizCtx.stroke();
+                vizCtx.setLineDash([]);
+
+                vizCtx.fillStyle = 'rgba(239, 68, 68, 0.5)';
+                vizCtx.font = '600 8px Inter';
+                vizCtx.textAlign = 'right';
+                vizCtx.fillText('SCHWELLENWERT', w - 4, threshY - 4);
+            }
+
+            // Donner-Erkennung prüfen
+            if (state.phase === 'waiting' && state.mode === 'auto') {
+                checkForThunder();
+            }
+
+            audio.vizAnimFrame = requestAnimationFrame(drawVisualizerFrame);
+        }
+
+        // ===== BLITZ-BUTTON =====
+        function handleLightningPress() {
+            if (state.phase === 'waiting') {
+                // Abbrechen
+                resetMeasurement();
+                showToast('❌ Messung abgebrochen');
+                return;
+            }
+
+            // Blitz-Effekt auslösen
+            triggerLightningFlash();
+
+            // Haptisches Feedback (wenn verfügbar)
+            if (navigator.vibrate) navigator.vibrate(50);
+
+            // Zeitstempel speichern
+            state.lightningTime = Date.now();
+            state.phase = 'waiting';
+
+            // UI aktualisieren
+            dom.lightningBtn.classList.add('waiting');
+            dom.btnLabelText.textContent = 'Abbrechen';
+            setStatus('listening', '👂', 'Warte auf Donner...');
+            dom.distanceSub.textContent = 'Höre auf den Donner...';
+
+            // Timer starten
+            startDisplayTimer();
+
+            // Mikrofon automatisch starten wenn nötig (Auto-Modus)
+            if (state.mode === 'auto' && !audio.isActive) {
+                startMicrophone().then(() => {
+                    // Schnelle Kalibrierung wenn noch nicht kalibriert
+                    if (!audio.isCalibrated) {
+                        // Kalibrierung läuft automatisch in startMicrophone()
+                    }
+                });
+            }
+
+            // Timeout setzen
+            state.waitTimer = setTimeout(() => {
+                if (state.phase === 'waiting') {
+                    onTimeout();
+                }
+            }, state.settings.timeout * 1000);
+        }
+
+        function triggerLightningFlash() {
+            dom.lightningFlash.classList.remove('active');
+            // Force reflow
+            void dom.lightningFlash.offsetWidth;
+            dom.lightningFlash.classList.add('active');
+
+            setTimeout(() => {
+                dom.lightningFlash.classList.remove('active');
+            }, 500);
+        }
+
+        // ===== TIMER DISPLAY =====
+        function startDisplayTimer() {
+            if (state.displayTimer) clearInterval(state.displayTimer);
+            state.displayTimer = setInterval(() => {
+                if (state.phase !== 'waiting' || !state.lightningTime) return;
+                const elapsed = (Date.now() - state.lightningTime) / 1000;
+                dom.btnTimer.textContent = elapsed.toFixed(1) + 's';
+            }, 100);
+        }
+
+        function stopDisplayTimer() {
+            if (state.displayTimer) {
+                clearInterval(state.displayTimer);
+                state.displayTimer = null;
+            }
+        }
+
+        // ===== DONNER ERKANNT =====
+        function onThunderDetected() {
+            if (state.phase !== 'waiting') return;
+
+            state.thunderTime = Date.now();
+            state.phase = 'detected';
+
+            // Timer stoppen
+            stopDisplayTimer();
+            clearTimeout(state.waitTimer);
+
+            // Haptisches Feedback
+            if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+
+            // Berechnung
+            const deltaMs = state.thunderTime - state.lightningTime;
+            const deltaSec = deltaMs / 1000;
+            const speedOfSound = getSpeedOfSound();
+            const distanceM = deltaSec * speedOfSound;
+            const distanceKm = distanceM / 1000;
+
+            state.lastDistance = distanceKm;
+
+            // Ergebnis anzeigen
+            displayResult(distanceKm, deltaSec);
+
+            // In Verlauf speichern
+            saveToHistory(distanceKm, deltaSec);
+
+            // UI aktualisieren
+            updateInfoCards();
+
+            // Reset nach kurzer Pause
+            setTimeout(() => {
+                resetButton();
+            }, 500);
+        }
+
+        /** Manueller Donner-Button (Fallback-Modus) */
+        function handleManualThunder() {
+            if (state.phase !== 'waiting') {
+                showToast('⚡ Drücke zuerst den Blitz-Button!');
+                return;
+            }
+            onThunderDetected();
+        }
+
+        // ===== ERGEBNIS ANZEIGEN =====
+        function displayResult(distanceKm, delaySec) {
+            // Entfernung formatieren
+            const formatted = distanceKm < 10
+                ? distanceKm.toFixed(1)
+                : Math.round(distanceKm).toString();
+
+            dom.distanceValue.textContent = formatted;
+
+            // Warnstufe
+            dom.distanceValue.classList.remove('warning', 'danger');
+            if (distanceKm < 1) {
+                dom.distanceValue.classList.add('danger');
+            } else if (distanceKm < 3) {
+                dom.distanceValue.classList.add('warning');
+            }
+
+            // Sicherheitsbanner
+            if (distanceKm < 3) {
+                dom.safetyBanner.classList.add('visible');
+                if (distanceKm < 1) {
+                    document.getElementById('safetyText').textContent =
+                        '🚨 GEFAHR! Gewitter ist direkt über dir! Sofort Schutz suchen!';
+                } else {
+                    document.getElementById('safetyText').textContent =
+                        '⚠️ Gewitter ist sehr nah! Suche sofort Schutz in einem Gebäude oder Auto!';
+                }
+            } else {
+                dom.safetyBanner.classList.remove('visible');
+            }
+
+            // Verzögerung
+            dom.delayValue.textContent = delaySec.toFixed(1) + 's';
+
+            // Status
+            setStatus('thunder', '🔊', `Donner erkannt! ${formatted} km entfernt`);
+            dom.distanceSub.textContent = `Verzögerung: ${delaySec.toFixed(1)}s bei ${Math.round(getSpeedOfSound())} m/s`;
+
+            // Lightning-Button Update
+            dom.lightningBtn.classList.remove('waiting');
+        }
+
+        // ===== TIMEOUT =====
+        function onTimeout() {
+            state.phase = 'timeout';
+            stopDisplayTimer();
+            setStatus('idle', '⏰', 'Timeout – kein Donner erkannt');
+            dom.distanceSub.textContent = 'Kein Donner gehört. Nochmal versuchen?';
+            showToast('⏰ Kein Donner erkannt');
+            resetButton();
+        }
+
+        // ===== RESET =====
+        function resetMeasurement() {
+            state.phase = 'idle';
+            state.lightningTime = null;
+            state.thunderTime = null;
+            stopDisplayTimer();
+            clearTimeout(state.waitTimer);
+
+            setStatus('idle', '💤', 'Bereit');
+            dom.distanceSub.textContent = 'Drücke ⚡ wenn du einen Blitz siehst';
+            resetButton();
+
+            // Donner-Erkennungs-State zurücksetzen
+            audio.thunderDetecting = false;
+            audio.thunderStartTime = null;
+        }
+
+        function resetButton() {
+            dom.lightningBtn.classList.remove('waiting');
+            dom.btnLabelText.textContent = 'Blitz!';
+            dom.btnTimer.textContent = '0.00s';
+        }
+
+        // ===== STATUS =====
+        function setStatus(type, icon, text) {
+            dom.statusChip.className = 'status-chip ' + type;
+            dom.statusChip.querySelector('.status-icon').textContent = icon;
+            dom.statusText.textContent = text;
+        }
+
+        // ===== VERLAUF =====
+        function getHistory() {
+            try {
+                const data = localStorage.getItem(STORAGE_KEY);
+                return data ? JSON.parse(data) : [];
+            } catch {
+                return [];
+            }
+        }
+
+        function saveToHistory(distanceKm, delaySec) {
+            const history = getHistory();
+
+            // Trend bestimmen
+            let trend = 'neutral';
+            if (history.length > 0) {
+                const lastDist = history[0].distance;
+                if (distanceKm < lastDist - 0.2) {
+                    trend = 'approaching'; // Nähert sich
+                } else if (distanceKm > lastDist + 0.2) {
+                    trend = 'receding';     // Entfernt sich
+                }
+            }
+
+            history.unshift({
+                id: Date.now(),
+                timestamp: new Date().toISOString(),
+                distance: distanceKm,
+                delay: delaySec,
+                trend: trend,
+                temperature: state.settings.temperature,
+                speedOfSound: getSpeedOfSound(),
+            });
+
+            // Maximal MAX_HISTORY Einträge behalten
+            if (history.length > MAX_HISTORY) {
+                history.splice(MAX_HISTORY);
+            }
+
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+        }
+
+        function loadHistory() {
+            const history = getHistory();
+            updateHistoryBadge(history.length);
+        }
+
+        function updateHistoryBadge(count) {
+            if (count > 0) {
+                dom.historyBadge.textContent = count;
+                dom.historyBadge.style.display = '';
+            } else {
+                dom.historyBadge.style.display = 'none';
+            }
+        }
+
+        function updateInfoCards() {
+            const history = getHistory();
+
+            // Messungen
+            dom.measureCount.textContent = history.length;
+            updateHistoryBadge(history.length);
+
+            // Trend
+            if (history.length >= 2) {
+                const latest = history[0];
+                const previous = history[1];
+                const diff = latest.distance - previous.distance;
+
+                if (diff < -0.2) {
+                    dom.trendIcon.textContent = '🔴';
+                    dom.trendValue.textContent = 'Nähert sich';
+                    dom.trendValue.style.color = 'var(--accent-red)';
+                    dom.cardTrend.classList.add('highlight-danger');
+                } else if (diff > 0.2) {
+                    dom.trendIcon.textContent = '🟢';
+                    dom.trendValue.textContent = 'Entfernt sich';
+                    dom.trendValue.style.color = 'var(--accent-green)';
+                    dom.cardTrend.classList.remove('highlight-danger');
+                } else {
+                    dom.trendIcon.textContent = '🟡';
+                    dom.trendValue.textContent = 'Stabil';
+                    dom.trendValue.style.color = 'var(--accent-yellow)';
+                    dom.cardTrend.classList.remove('highlight-danger');
+                }
+            } else {
+                dom.trendIcon.textContent = '📍';
+                dom.trendValue.textContent = '–';
+                dom.trendValue.style.color = '';
+                dom.cardTrend.classList.remove('highlight-danger');
+            }
+        }
+
+        // ===== HISTORY MODAL =====
+        function openHistory() {
+            renderHistoryList();
+            dom.historyBackdrop.classList.add('open');
+            dom.historyModal.classList.add('open');
+        }
+
+        function closeHistory() {
+            dom.historyBackdrop.classList.remove('open');
+            dom.historyModal.classList.remove('open');
+        }
+
+        function renderHistoryList() {
+            const history = getHistory();
+
+            if (history.length === 0) {
+                dom.historyList.innerHTML = `
+                    <div class="history-empty">
+                        <div class="history-empty-icon">📋</div>
+                        <div>Noch keine Messungen</div>
+                        <div style="font-size:0.7rem; margin-top:8px; color:var(--text-muted);">
+                            Drücke ⚡ bei einem Blitz, um zu starten
+                        </div>
+                    </div>`;
+                return;
+            }
+
+            let html = '';
+            history.forEach((item, idx) => {
+                const date = new Date(item.timestamp);
+                const timeStr = date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                const dateStr = date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+                const distStr = item.distance < 10 ? item.distance.toFixed(1) : Math.round(item.distance);
+
+                let trendEmoji = '⚪';
+                let trendClass = 'neutral';
+                if (item.trend === 'approaching') { trendEmoji = '🔴'; trendClass = 'approaching'; }
+                else if (item.trend === 'receding') { trendEmoji = '🟢'; trendClass = 'receding'; }
+
+                html += `
+                    <div class="history-item ${trendClass}">
+                        <div class="history-left">
+                            <span class="history-time">${timeStr} · ${dateStr}</span>
+                            <span class="history-detail">Verzögerung: ${item.delay.toFixed(1)}s · ${Math.round(item.speedOfSound)} m/s · ${item.temperature}°C</span>
+                        </div>
+                        <div class="history-right">
+                            <span class="history-trend">${trendEmoji}</span>
+                            <div>
+                                <span class="history-distance">${distStr}</span>
+                                <span class="history-distance-unit">km</span>
+                            </div>
+                            <button class="history-delete-btn" onclick="deleteHistoryItem(${item.id})" aria-label="Löschen">🗑️</button>
+                        </div>
+                    </div>`;
+            });
+
+            html += `<button class="history-clear-btn" onclick="clearHistory()">🗑️ Alle Einträge löschen</button>`;
+            dom.historyList.innerHTML = html;
+        }
+
+        function deleteHistoryItem(id) {
+            let history = getHistory();
+            history = history.filter(item => item.id !== id);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+            renderHistoryList();
+            updateInfoCards();
+            showToast('🗑️ Eintrag gelöscht');
+        }
+
+        function clearHistory() {
+            localStorage.removeItem(STORAGE_KEY);
+            renderHistoryList();
+            updateInfoCards();
+
+            // Reset UI
+            dom.distanceValue.textContent = '–';
+            dom.distanceValue.classList.remove('warning', 'danger');
+            dom.delayValue.textContent = '–';
+            dom.safetyBanner.classList.remove('visible');
+
+            showToast('🗑️ Verlauf gelöscht');
+        }
+
+        // ===== SETTINGS MODAL =====
+        function openSettings() {
+            dom.settingsBackdrop.classList.add('open');
+            dom.settingsModal.classList.add('open');
+        }
+
+        function closeSettings() {
+            dom.settingsBackdrop.classList.remove('open');
+            dom.settingsModal.classList.remove('open');
+        }
+
+        function updateSensitivity(val) {
+            state.settings.sensitivity = parseInt(val);
+            dom.sensitivityValue.textContent = val;
+            saveSettings();
+        }
+
+        function updateTimeout(val) {
+            state.settings.timeout = Math.max(10, Math.min(120, parseInt(val)));
+            saveSettings();
+        }
+
+        function updateTemperature(val) {
+            state.settings.temperature = Math.max(-30, Math.min(50, parseInt(val)));
+            updateSpeedOfSoundDisplay();
+            saveSettings();
+        }
+
+        function saveSettings() {
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+        }
+
+        function loadSettings() {
+            try {
+                const saved = localStorage.getItem(SETTINGS_KEY);
+                if (saved) {
+                    const s = JSON.parse(saved);
+                    state.settings = { ...state.settings, ...s };
+                }
+            } catch { /* ignore */ }
+
+            // UI aktualisieren
+            dom.sensitivitySlider.value = state.settings.sensitivity;
+            dom.sensitivityValue.textContent = state.settings.sensitivity;
+            dom.timeoutInput.value = state.settings.timeout;
+            dom.tempInput.value = state.settings.temperature;
+            updateSpeedOfSoundDisplay();
+        }
+
+        // ===== TOAST =====
+        let toastTimeout = null;
+        function showToast(msg) {
+            dom.toast.textContent = msg;
+            dom.toast.classList.add('show');
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                dom.toast.classList.remove('show');
+            }, 2500);
+        }
+
+        // ===== SERVICE WORKER =====
+        function registerServiceWorker() {
+            if ('serviceWorker' in navigator) {
+                const swCode = `
+                    const CACHE_NAME = 'stormtracker-v1';
+                    const ASSETS = ['./', './index.html'];
+
+                    self.addEventListener('install', e => {
+                        e.waitUntil(
+                            caches.open(CACHE_NAME)
+                                .then(cache => cache.addAll(ASSETS))
+                                .then(() => self.skipWaiting())
+                        );
+                    });
+
+                    self.addEventListener('activate', e => {
+                        e.waitUntil(
+                            caches.keys().then(names =>
+                                Promise.all(
+                                    names.filter(n => n !== CACHE_NAME)
+                                        .map(n => caches.delete(n))
+                                )
+                            ).then(() => self.clients.claim())
+                        );
+                    });
+
+                    self.addEventListener('fetch', e => {
+                        e.respondWith(
+                            caches.match(e.request)
+                                .then(cached => cached || fetch(e.request))
+                                .catch(() => caches.match('./index.html'))
+                        );
+                    });
+                `;
+
+                const blob = new Blob([swCode], { type: 'application/javascript' });
+                const swUrl = URL.createObjectURL(blob);
+                navigator.serviceWorker.register(swUrl).catch(() => { /* Inline-SW evtl. nicht überall unterstützt */ });
+            }
+        }
+
+        // ===== START =====
+        init();
+    </script>
+</body>
+
+</html>
